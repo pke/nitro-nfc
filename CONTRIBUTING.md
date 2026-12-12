@@ -23,6 +23,7 @@ Bun workspaces hoist every dependency into the root `node_modules` (`bunfig.toml
 ## Setup
 
 Prerequisites:
+
 - Bun 1.4.5.
 - Android Studio with the SDK and NDK.
 - Xcode for iOS (macOS only).
@@ -55,30 +56,31 @@ applicationId=com.yourname.NitroNfcExample
 
 Run these from the repository root:
 
-| Command | What it does |
-|---|---|
-| `bun example android` | Build, install and launch the example on a connected Android device |
-| `bun example ios` | Build and launch the example on an iOS Simulator (macOS only). The Simulator has no NFC; run on an iPhone from Xcode |
-| `bun example start` | Start the dev server |
-| `bun specs` | Regenerate the Nitro bindings after changing `src/specs/*.nitro.ts` |
-| `bun run typecheck` | Regenerate the specs, then typecheck the package and the example |
-| `bun run lint` | Biome lint and format check (`bun run lint:fix` applies fixes) |
-| `bun run check:package` | Pack the package into `.release/` and check the tarball contents |
-| `bash fuzz/run.sh [seconds]` | Fuzz the shared C++ codecs with AddressSanitizer and UndefinedBehaviorSanitizer (default 60 s). Needs LLVM clang with libFuzzer, as on Linux; CI runs it on every pull request |
-| `bun run nitro-ui <command> --root example` | Any other NitroUI CLI command for the example, e.g. `upgrade --json` |
+| Command                                     | What it does                                                                                                                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bun example android`                       | Build, install and launch the example on a connected Android device                                                                                                            |
+| `bun example ios`                           | Build and launch the example on an iOS Simulator (macOS only). The Simulator has no NFC; run on an iPhone from Xcode                                                           |
+| `bun example start`                         | Start the dev server                                                                                                                                                           |
+| `bun specs`                                 | Regenerate the Nitro bindings after changing `src/specs/*.nitro.ts`                                                                                                            |
+| `bun run typecheck`                         | Regenerate the specs, then typecheck the package and the example                                                                                                               |
+| `bun run lint`                              | Biome lint and format check (`bun run lint:fix` applies fixes)                                                                                                                 |
+| `bun run check:package`                     | Pack the package into `.release/` and check the tarball contents                                                                                                               |
+| `bash fuzz/run.sh [seconds]`                | Fuzz the shared C++ codecs with AddressSanitizer and UndefinedBehaviorSanitizer (default 60 s). Needs LLVM clang with libFuzzer, as on Linux; CI runs it on every pull request |
+| `bun run nitro-ui <command> --root example` | Any other NitroUI CLI command for the example, e.g. `upgrade --json`                                                                                                           |
 
 Notes:
+
 - **Building Android from the dev server.** The Android build shortcut of `bun example start` looks for `example/node_modules/.bin/nitro-ui`, which the hoisted layout doesn't create. Build with `bun example android` in a second terminal instead.
 - **Don't run `nitro-ui module` in `example/`.** It scaffolds app-local modules under `example/Modules`. The library code belongs in `packages/nitro-nfc`.
 - **Native code changes need a rebuild of the example.** Restarting the dev server isn't enough.
 
 ## Where the code lives
 
-| Kind | Location | Why |
-|---|---|---|
-| Pure byte codecs (NDEF, MIFARE value blocks and access bits) | `cpp/` (shared C++ HybridObjects) | Byte-identical on both platforms. No JNI or Swift bridge on synchronous calls. |
-| Radio sessions, tags and protocol loops | `android/` (Kotlin), `ios/` (Swift) | The OS NFC stacks have no C or C++ API. |
-| Frames needed between commands (APDU chaining, FAST_READ, ISO 15693 and FeliCa framing) | Kotlin and Swift, on the NFC thread | Saves a JavaScript round trip per command. |
+| Kind                                                                                    | Location                            | Why                                                                            |
+| --------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------ |
+| Pure byte codecs (NDEF, MIFARE value blocks and access bits)                            | `cpp/` (shared C++ HybridObjects)   | Byte-identical on both platforms. No JNI or Swift bridge on synchronous calls. |
+| Radio sessions, tags and protocol loops                                                 | `android/` (Kotlin), `ios/` (Swift) | The OS NFC stacks have no C or C++ API.                                        |
+| Frames needed between commands (APDU chaining, FAST_READ, ISO 15693 and FeliCa framing) | Kotlin and Swift, on the NFC thread | Saves a JavaScript round trip per command.                                     |
 
 ## Runtime lifetime on Android
 
@@ -87,6 +89,7 @@ A reload, or a finished Activity, closes the JavaScript runtime without running 
 `RuntimeResources` is `internal` in the NitroUI SDK, not a public API. It compiles because every module builds into the shared `:runtime` Gradle module, and NitroUI's own packages use it the same way. NitroUI 0.6.0 has no public equivalent. This is why each nitro-nfc minor version supports one NitroUI minor line, the one with the same number: nitro-nfc 0.6.x requires NitroUI 0.6.x. That line is the `nitro-ui-renderer` peer range in `packages/nitro-nfc/package.json`.
 
 When upgrading the SDK:
+
 1. Check that `RuntimeResources` still exists and still closes on reload.
 2. Update the `catalog` and the peer ranges together.
 3. Switch to a public runtime-lifecycle hook if NitroUI has added one.
@@ -95,6 +98,7 @@ When upgrading the SDK:
 ## Runtime lifetime on iOS
 
 iOS has no counterpart of `RuntimeResources`. A reload replaces the JavaScript runtime and releases its HybridObjects, so the iOS code relies on object lifetime instead:
+
 - **Reader session.** The active session is held only weakly. Its `deinit` invalidates the CoreNFC session, which closes the sheet and frees the system reader for the next runtime.
 - **Static listener sets.** The background NDEF and I/O timing listeners of a destroyed runtime stay registered until their subscriptions are removed. nitro-core drops calls into a destroyed runtime and logs them.
 
@@ -151,23 +155,12 @@ Releases are cut locally with [release-it](https://github.com/release-it/release
 
    Only `publish` uses the `npm` environment, which accepts only `v*` tags. The `release tags` ruleset lets only admins create those.
 
-To test a release without publishing, run the Release workflow manually (`workflow_dispatch`) before running `bun release`. It runs `verify` and `fuzz`, then `publish-dry-run`: the same steps as `publish`, without the `npm` environment or an OIDC token, ending in `npm publish --dry-run`. The dry run also fails when the version is already on npm.
-
-### Publishing setup (one-time)
-
-The workflow publishes with npm [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC), so no long-lived npm token is stored. npm can only trust a publisher for a package that already exists, so the very first version needs a token:
-
-1. Create a granular npm access token with publish rights, and store it as the `NPM_TOKEN` secret of the `npm` environment in the GitHub repository.
-2. Release the first version as described above.
-3. On npmjs.com, open `nitro-nfc` → Settings → Trusted Publisher and add GitHub Actions:
-   - Repository `tastydev/nitro-nfc`
-   - Workflow `release.yml`
-   - Environment `npm`
-4. Delete the `NPM_TOKEN` secret and revoke the token.
+To test a release without publishing, run the Release workflow manually (`workflow_dispatch`) before running `bun release`. It runs `verify` and `fuzz`, then `publish-dry-run`: the same steps as `publish`, without the real release environment, ending in `npm publish --dry-run`. The dry run also fails when the version is already on npm.
 
 ### What gets published
 
 `scripts/prepack.ts` runs before every pack. It regenerates `nitrogen/generated` and copies the root `README.md` and `LICENSE` into the package. The tarball contains:
+
 - `src`, `cpp`, `ios`, `android/src`
 - `nitrogen/generated`
 - `Package.swift` and `nitro.json`
